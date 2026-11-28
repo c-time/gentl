@@ -175,24 +175,47 @@ class HappyDOMEnvironment {
 
 ### 処理順序
 
-属性は以下の順序で処理されます：
+`<template data-gen-scope>` 単位と、その中の要素単位で順序が異なります。
 
-1. **data-gen-comment**: 要素を削除（これ以降の処理は実行されない）
-2. **data-gen-if**: 条件判定（false の場合、これ以降の処理は実行されない）
-3. **data-gen-include**: 外部コンテンツの読み込み
-4. **data-gen-repeat**: 繰り返し処理
-5. **data-gen-text**: テキストコンテンツの設定
-6. **data-gen-html**: HTMLコンテンツの設定
-7. **data-gen-json**: JSONコンテンツの設定
-8. **data-gen-attrs**: 属性の動的設定
+**`<template data-gen-scope>` 単位**（`<template>` 1 つにつき）:
+
+1. **data-gen-if**: 偽ならこの `<template>` を丸ごとスキップ（中身は評価されない）
+2. **data-gen-comment**: 付いていればスキップ
+3. **data-gen-include**: 付いていれば外部コンテンツを取り込んで描画し、ここで終わる（同じ `<template>` の `data-gen-repeat` は使われない）
+4. **data-gen-repeat**: `data-gen-repeat-name` の有無と、対象が配列かを確認し（描画できなければ警告してスキップ）、配列の要素ごとに下の「要素単位」の処理を行う（`data-gen-repeat` が無ければ 1 回だけ行う）
+
+**要素単位**（`<template>` の中身。繰り返しなら 1 件ごと。`data-gen-include` で取り込んだ中身も 2.〜7. の順）:
+
+1. **data-gen-comment**: その要素を削除
+2. **入れ子の `<template data-gen-scope>`**: 展開する（上の「`<template>` 単位」の処理を再帰的に行う）
+3. **data-gen-text**: テキストコンテンツの設定
+4. **data-gen-html**: HTMLコンテンツの設定
+5. **data-gen-json**: JSONコンテンツの設定
+6. **data-gen-attrs**: 属性の動的設定
+7. **data-gen-if**: 偽ならその要素を削除
+
+> ⚠️ **要素の `data-gen-if` は最後に評価されます。** 偽になる要素の中にある入れ子の `<template>` も、先に（2. で）展開されます。
+> そのため、中の `data-gen-repeat` の対象が未定義などで描画できないと、要素が最終的に削除される場合でも警告が出ます。
+> 値が無いときに中身を評価させたくない場合は、要素ではなく `<template>` に `data-gen-if` を付けてください（`<template>` の if は中身より先に評価されます）。
+>
+> ```html
+> <!-- tags が無い・空なら中身を評価しない（警告も出ない） -->
+> <template data-gen-scope="" data-gen-if="tags">
+>   <div class="tags">
+>     <template data-gen-scope="" data-gen-repeat="tags" data-gen-repeat-name="tag">
+>       <span data-gen-text="tag">タグ</span>
+>     </template>
+>   </div>
+> </template>
+> ```
 
 ### 属性の継承
 
 `data-gen-repeat`使用時、繰り返し要素内では以下が利用可能：
 
 ```html
-<template data-gen-scope="">
-  <div data-gen-repeat="items" data-gen-repeat-name="item">
+<template data-gen-scope="" data-gen-repeat="items" data-gen-repeat-name="item">
+  <div>
     <!-- item.* でアクセス可能 -->
     <span data-gen-text="item.name">名前</span>
     <!-- 外側のデータにもアクセス可能 -->
@@ -241,13 +264,21 @@ const result = await process(
 
 | レベル | 説明 | 発生条件 |
 |--------|------|----------|
-| `warn` | データ参照エラー | 存在しないプロパティを参照した場合 |
+| `warn` | データ参照エラー（`Data reference error`） | 存在しないプロパティを参照した場合（途中の値が `undefined` または `null`） |
+| `warn` | 繰り返しのスキップ（`Repeat skipped: ...`） | `data-gen-repeat-name` が無い・空の場合、`data-gen-repeat` の対象が配列でない場合 |
 | `error` | I/Oエラー | `includeIo`関数でエラーが発生した場合 |
+
+`logger` を指定しない場合、`warn` は `console.warn` に出力されます。
 
 ### エラー処理の動作
 
-- **データ参照エラー**: 処理継続、該当要素は空文字として扱われる
+- **データ参照エラー**: 処理継続、該当要素は空文字として扱われる（`user.name` の `user` が `undefined` でも `null` でも同じ。`data-gen-if` では偽、`data-gen-attrs` では属性を削除）
+- **繰り返しのスキップ**: `data-gen-repeat-name` が無い・空のとき、または `data-gen-repeat` の対象が配列でない（`undefined`・`null`・文字列・数値・オブジェクト）とき、例外にはせず**その `<template>` を 0 件として扱い何も描画しない**。警告を 1 件出して他の部分の処理を続ける。空配列 `[]` は警告なしで 0 件
 - **I/Oエラー**: 処理継続、該当要素はスキップされる
+
+> 繰り返しの失敗を例外にしたい（従来の挙動に戻したい）場合は、オプション `strictRepeat: true` を指定します。
+> このとき `data-gen-repeat-name` が無ければ `data-gen-repeat depend data-gen-repeat-name`、
+> 対象が配列でなければ `"<repeat-name>" is not array at data-gen-repeat` の例外が `process()` から投げられます。
 
 ```javascript
 // データ参照エラーの例
@@ -351,8 +382,11 @@ const result = await process({
 <template data-gen-scope="header navigation">
   <header>
     <h1 data-gen-text="site.title">サイト名</h1>
-    <nav data-gen-repeat="navItems" data-gen-repeat-name="item">
-      <a data-gen-attrs="href:item.url" data-gen-text="item.label">リンク</a>
+    <nav>
+      <!-- スコープ指定で処理するときは、入れ子の template にも同じスコープ名を付ける -->
+      <template data-gen-scope="header navigation" data-gen-repeat="navItems" data-gen-repeat-name="item">
+        <a data-gen-attrs="href:item.url" data-gen-text="item.label">リンク</a>
+      </template>
     </nav>
   </header>
 </template>
@@ -366,10 +400,12 @@ const result = await process({
 
 <template data-gen-scope="sidebar widget">
   <aside>
-    <div data-gen-repeat="widgets" data-gen-repeat-name="widget">
-      <h3 data-gen-text="widget.title">ウィジェット</h3>
-      <div data-gen-html="widget.content">コンテンツ</div>
-    </div>
+    <template data-gen-scope="sidebar widget" data-gen-repeat="widgets" data-gen-repeat-name="widget">
+      <div>
+        <h3 data-gen-text="widget.title">ウィジェット</h3>
+        <div data-gen-html="widget.content">コンテンツ</div>
+      </div>
+    </template>
   </aside>
 </template>
 
@@ -436,6 +472,7 @@ const sidebarUpdate = await process({
   - `deleteDataAttributes?: boolean` - データ属性を削除するか（デフォルト: false）
   - `domEnvironment: DOMEnvironmentConstructor` - DOM環境の注入（必須）
   - `logger?: Logger` - デバッグログ出力関数（オプション）
+  - `strictRepeat?: boolean` - `data-gen-repeat` が描画できない（`data-gen-repeat-name` が無い・対象が配列でない）ときに例外を投げるか（デフォルト: false。false では警告してその繰り返しをスキップ）
 
 #### 戻り値
 
@@ -657,8 +694,10 @@ const fullResult = await process({
 **真偽値判定**:
 - `true`: 要素を生成
 - `false`, `undefined`, `null`, `0`, `""`, `[]`: 要素を生成しない
-- 配列の場合: `length > 0` で判定
-- オブジェクトの場合: 存在すれば `true`
+- 配列の場合: `length > 0` で判定（空配列 `[]` は偽）
+- オブジェクトの場合: 存在すれば `true`（空オブジェクト `{}` も `true`）
+- 文字列の場合: 空文字 `""` のみ偽（`"false"`・`"0"` は `true`）
+- `items.length` のように `length` も参照できる（`0` は偽）。途中の値が `undefined`・`null` の場合は偽（データ参照の警告が出る）
 
 **テンプレートレベルの条件分岐**:
 ```html
@@ -668,6 +707,23 @@ const fullResult = await process({
 </template>
 ```
 
+`<template>` の `data-gen-if` は中身より先に評価され、偽なら中身を一切評価しません。一方、要素の `data-gen-if` は中身（入れ子の `<template>` を含む）を処理した後に評価されます（「[処理順序](#処理順序)」参照）。
+
+**0 件なら見出しごと出さない**:
+```html
+<template data-gen-scope="" data-gen-if="relatedItems">
+  <section>
+    <h2>関連記事</h2>
+    <ul>
+      <template data-gen-scope="" data-gen-repeat="relatedItems" data-gen-repeat-name="item">
+        <li data-gen-text="item.title">関連記事タイトル</li>
+      </template>
+    </ul>
+  </section>
+</template>
+```
+`relatedItems` が未定義・`null`・空配列のとき、見出しを含むセクション全体が出力されません。
+
 ### data-gen-repeat（繰り返し）
 
 **用途**: 配列データの各要素に対して要素を繰り返し生成
@@ -676,7 +732,8 @@ const fullResult = await process({
 
 ⚠️ **重要**: 
 - `data-gen-repeat`と`data-gen-repeat-name`は`<template>`タグにのみ設定できます
-- `data-gen-repeat-name`は必須です。指定されていない場合、繰り返し処理は実行されません
+- `data-gen-repeat-name`は必須です。指定されていない場合、繰り返し処理は実行されません（警告を出してスキップ）
+- 対象が配列でない（`undefined`・`null`・文字列・オブジェクト等）場合も、繰り返し処理は実行されません（警告を出してスキップ）
 
 ```html
 <template data-gen-scope="" data-gen-repeat="articles" data-gen-repeat-name="article">
@@ -686,7 +743,7 @@ const fullResult = await process({
     <small data-gen-text="article.author">著者</small>
     <span data-gen-if="article.isPremium">🌟 プレミアム</span>
   </div>
-</template>`
+</template>
 ```
 
 データ:
@@ -752,9 +809,11 @@ const fullResult = await process({
 
 **注意事項**:
 - **`data-gen-repeat`と`data-gen-repeat-name`は`<template>`タグ専用**です（他のタグには設定できません）
-- **`data-gen-repeat-name`は必須**です（省略すると処理がスキップされます）
+- **`data-gen-repeat-name`は必須**です（省略すると処理がスキップされ、警告が出ます）
 - `data-gen-repeat-name`で指定した変数名でアクセス可能
-- 配列が空の場合、要素は生成されない
+- 配列が空の場合、要素は生成されない（警告なし）
+- 対象が配列でない（未定義・`null` 等）場合は、要素を生成せず警告を出して処理を続ける（例外にしたい場合は `strictRepeat: true`）
+- 任意項目の配列（値が無いことがある）は、繰り返す `<template>` 自身に `data-gen-if` を付けると警告なしでスキップできる（`<template data-gen-scope="" data-gen-if="tags" data-gen-repeat="tags" data-gen-repeat-name="tag">`）
 - ネストする場合は内側にも`<template data-gen-scope="">`が必要
 
 ### 共通ソースの取り込み（data-gen-include）
