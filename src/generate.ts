@@ -22,6 +22,16 @@ const removeClonedElement = (e: GentlElement): void => {
   e.remove();
 };
 
+// data-gen-if の真偽判定（README 準拠）。
+// 配列は length > 0 で判定し、空配列 [] は偽。それ以外は JavaScript の真偽値
+// （false / undefined / null / 0 / "" は偽。{} や文字列 "false" は真のまま）。
+const isGenIfTruthy = (value: unknown): boolean => {
+  if (Array.isArray(value)) {
+    return value.length > 0;
+  }
+  return Boolean(value);
+};
+
 const isScopeMatched = (scopeAttribute: string | null, targetScope: string | undefined): boolean => {
   // targetScopeが未定義または空文字列の場合、すべてのテンプレートを処理
   if (!targetScope || targetScope.trim() === "") {
@@ -114,7 +124,7 @@ const expandTemplateTag = async ({
   // data-gen-if at template tag
   if (scopeTemplate.hasAttribute(generateConst.attributes.if)) {
     const ifValue = scopeTemplate.getAttribute(generateConst.attributes.if);
-    if (!pickData(ifValue, baseData, logger)) {
+    if (!isGenIfTruthy(pickData(ifValue, baseData, logger))) {
       return;
     }
   }
@@ -239,7 +249,7 @@ const expandTemplateTag = async ({
     // data-gen-if
     editingRoot.querySelectorAll(generateConst.queries.if).forEach((e) => {
       const ifValue = e.getAttribute(generateConst.attributes.if) || "";
-      if (!pickData(ifValue, baseData, logger)) {
+      if (!isGenIfTruthy(pickData(ifValue, baseData, logger))) {
         e.remove();
       }
     });
@@ -376,7 +386,7 @@ const expandTemplateTag = async ({
     // data-gen-if
     editingRoot.querySelectorAll(generateConst.queries.if).forEach((e) => {
       const ifValue = e.getAttribute(generateConst.attributes.if) || "";
-      if (!pickData(ifValue, data, logger)) {
+      if (!isGenIfTruthy(pickData(ifValue, data, logger))) {
         e.remove();
       }
     });
