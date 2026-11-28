@@ -32,7 +32,53 @@ const isGenIfTruthy = (value: unknown): boolean => {
   return Boolean(value);
 };
 
-const isScopeMatched = (scopeAttribute: string | null, targetScope: string | undefined): boolean => {
+const describeType = (value: unknown): string => {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+};
+
+type SkipRepeatParams = {
+  error: Error;
+  reason: string;
+  repeatValue: string;
+  logger?: Logger;
+  generateOptions: GenerateOptions;
+  generateConst: GenerateConst;
+};
+
+// data-gen-repeat を描画できないときの扱い。
+// 既定ではその repeat を 0 件として扱い（何も描画しない）、データ参照エラーと同じ経路
+// （logger があれば warn、無ければ console.warn）で警告して処理を続ける。
+// strictRepeat が true のときは従来どおり例外を投げる。
+const skipRepeat = ({
+  error,
+  reason,
+  repeatValue,
+  logger,
+  generateOptions,
+  generateConst,
+}: SkipRepeatParams): void => {
+  if (generateOptions.strictRepeat) {
+    throw error;
+  }
+  if (logger) {
+    logger({
+      level: "warn",
+      message: `Repeat skipped: ${reason}`,
+      context: {
+        attribute: generateConst.attributes.repeat,
+        formula: repeatValue,
+        error,
+      },
+      timestamp: new Date(),
+    });
+  } else {
+    console.warn(`[Gentl] Repeat skipped: ${reason} (${generateConst.attributes.repeat}="${repeatValue}")`);
+  }
+};
+
+const isScopeMatched =(scopeAttribute: string | null, targetScope: string | undefined): boolean => {
   // targetScopeが未定義または空文字列の場合、すべてのテンプレートを処理
   if (!targetScope || targetScope.trim() === "") {
     return true;
@@ -273,26 +319,49 @@ const expandTemplateTag = async ({
   ).trim();
 
   if (repeatValue && !repeatNameValue) {
-    throw new Error(
-      `${generateConst.attributes.repeat} depend ${generateConst.attributes.repeatName}`
-    );
+    // README どおり、data-gen-repeat-name が無い repeat は描画せずスキップする（警告のみ）。
+    // strictRepeat 指定時のみ従来どおり例外にする。
+    skipRepeat({
+      error: new Error(
+        `${generateConst.attributes.repeat} depend ${generateConst.attributes.repeatName}`
+      ),
+      reason: `${generateConst.attributes.repeatName} is missing`,
+      repeatValue,
+      logger,
+      generateOptions,
+      generateConst,
+    });
+    return;
   }
 
-  const dataArray: GentlJInputData[] = (() => {
+  const dataArray: GentlJInputData[] | undefined = (() => {
     if (!repeatValue) {
       return [baseData];
     }
 
     const pickedData = pickData(repeatValue, baseData, logger);
     if (!Array.isArray(pickedData)) {
-      throw new Error(
-        `"${repeatNameValue}" is not array at ${generateConst.attributes.repeat}`
-      );
+      // 対象が配列でない（undefined・null・文字列・オブジェクト等）ときは 0 件として扱い、警告する。
+      skipRepeat({
+        error: new Error(
+          `"${repeatNameValue}" is not array at ${generateConst.attributes.repeat}`
+        ),
+        reason: `"${repeatValue}" is not array (${describeType(pickedData)})`,
+        repeatValue,
+        logger,
+        generateOptions,
+        generateConst,
+      });
+      return undefined;
     }
 
     // 入力配列の参照を返すと後続の reverse() が呼び出し側 data を破壊するためコピーを返す (issue #2)
     return [...pickedData];
   })();
+
+  if (!dataArray) {
+    return;
+  }
 
   // Only reverse if inserting after (default behavior)
   // When inserting before, keep original order
@@ -406,6 +475,7 @@ export const getDefaultGenerateOptions = (): GenerateOptions => ({
   scope: "",
   attributePrefix: "data-gen",
   templateTagName: "template",
+  strictRepeat: false,
 });
 
 export type GenerateParams = {
