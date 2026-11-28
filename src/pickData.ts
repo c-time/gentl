@@ -27,9 +27,10 @@ const referData = (
     const rProps = [...rightProperties];
     const lProps = [...leftProperties];
 
-    if (data === undefined) {
-      // エラーを投げる代わりに、ログを出力して undefined を返す
-      const errorMessage = `${lProps.join(".")} is undefined. (${[...lProps, ...rProps].join(".")})`;
+    if (data === undefined || data === null) {
+      // エラーを投げる代わりに、ログを出力して undefined を返す。
+      // 途中の値が null の場合も undefined と同じ扱いにする（TypeError にしない）。
+      const errorMessage = `${lProps.join(".")} is ${data === null ? "null" : "undefined"}. (${[...lProps, ...rProps].join(".")})`;
       
       if (logger) {
         logger({
