@@ -2,6 +2,9 @@ export type GenerateOptions = {
   scope: string;
   templateTagName: string;
   attributePrefix: string;
+  // true のとき data-gen-repeat の失敗（data-gen-repeat-name が無い／対象が配列でない）を例外にする。
+  // false（既定）では警告してその repeat を描画しない（README 準拠）。
+  strictRepeat: boolean;
   // removeAttributeOfClonedElement: boolean;
   // removeTemplateTag: boolean;
 };

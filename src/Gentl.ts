@@ -27,6 +27,9 @@ export type GentlJOptions = {
   deleteDataAttributes: boolean;
   rootParserType: QueryRootType;
   domEnvironment?: DOMEnvironmentConstructor;
+  // true のとき data-gen-repeat の失敗（data-gen-repeat-name が無い／対象が配列でない）で例外を投げる
+  // （1.3.x 以前の挙動）。既定 false では警告（logger の warn）を出してその repeat を描画しない。
+  strictRepeat: boolean;
 };
 
 const defaultOptions: GentlJOptions = {
@@ -35,6 +38,7 @@ const defaultOptions: GentlJOptions = {
   deleteTemplateTag: false,
   rootParserType: "htmlDocument",
   domEnvironment: undefined,
+  strictRepeat: false,
 };
 
 
@@ -185,6 +189,7 @@ export const process = async (
       logger: absOptions.logger,
       options: {
         scope: input.scope || "",
+        strictRepeat: absOptions.strictRepeat,
       },
     });
 

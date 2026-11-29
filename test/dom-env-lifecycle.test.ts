@@ -101,11 +101,11 @@ test("レンダリング中に例外が出ても dispose は 1 回呼ばれ、�
     () =>
       process(
         {
-          // repeat の対象が配列でない → generate が throw する
+          // repeat の対象が配列でない → strictRepeat 指定時は generate が throw する
           html: `<template data-gen-scope data-gen-repeat="notArray" data-gen-repeat-name="x"><div data-gen-text="x">y</div></template>`,
           data: { notArray: 123 },
         },
-        { rootParserType: "childElement", domEnvironment: CountingDOMEnvironment }
+        { rootParserType: "childElement", domEnvironment: CountingDOMEnvironment, strictRepeat: true }
       ),
     /is not array/
   );
