@@ -468,11 +468,12 @@ const sidebarUpdate = await process({
   - `rootParserType?: 'htmlDocument' | 'xmlDocument' | 'childElement'` - パーサータイプ（デフォルト: 'htmlDocument'）
     - `'htmlDocument'`: 完全なHTML文書として出力（`&lt;html&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;/body&gt;&lt;/html&gt;`が自動付与）
     - `'childElement'`: 生成された要素のみを出力
-  - `deleteTemplateTag?: boolean` - テンプレートタグを削除するか（デフォルト: false）
-  - `deleteDataAttributes?: boolean` - データ属性を削除するか（デフォルト: false）
+  - `deleteTemplateTag?: boolean` - **未実装（非推奨）**。型にだけ定義されていて、指定しても何も起きません（`<template>` タグは常に出力に残ります）。中身だけを消したい場合は `emptyTemplateContent` を使ってください
+  - `deleteDataAttributes?: boolean` - **未実装（非推奨）**。型にだけ定義されていて、指定しても何も起きません（`data-gen-*` 属性は `<template>` に残り、生成された要素からは常に取り除かれます）
   - `domEnvironment: DOMEnvironmentConstructor` - DOM環境の注入（必須）
   - `logger?: Logger` - デバッグログ出力関数（オプション）
   - `strictRepeat?: boolean` - `data-gen-repeat` が描画できない（`data-gen-repeat-name` が無い・対象が配列でない）ときに例外を投げるか（デフォルト: false。false では警告してその繰り返しをスキップ）
+  - `emptyTemplateContent?: boolean` - 描画の完了後に、gentl のテンプレート（`<template data-gen-scope>`）の中身を空にするか（デフォルト: false）。タグと属性は残ります。**空にした出力は再描画できないため、本番の最終出力専用**です。詳しくは「[本番出力でテンプレートの中身を空にする（emptyTemplateContent）](#本番出力でテンプレートの中身を空にするemptytemplatecontent)」
 
 #### 戻り値
 
@@ -1083,6 +1084,44 @@ const includeIo = async (key, baseData) => {
 </template>
 ```
 
+## 本番出力でテンプレートの中身を空にする（emptyTemplateContent）
+
+Gentl は `<template>` を出力に残します（再描画できるようにするため）。ただし、LINE などのクローラー／リンクプレビューは `<template>` の中身も通常の要素として読むことがあり、テンプレート内のプレースホルダ（ダミーの `<title>`・`og:*`・見出し・本文など）を本物より先に拾ってしまうことがあります。
+
+オプション `emptyTemplateContent: true` を指定すると、描画がすべて終わったあとで、出力に残るテンプレートの**中身だけ**を空にします。
+
+```javascript
+const result = await process(
+  { html, data },
+  { domEnvironment: JSDOM, emptyTemplateContent: true }
+);
+```
+
+```html
+<!-- 生成前 -->
+<ul>
+  <template data-gen-scope="" data-gen-repeat="items" data-gen-repeat-name="item">
+    <li data-gen-text="item">x</li>
+  </template>
+</ul>
+
+<!-- 生成後（emptyTemplateContent: true） -->
+<ul>
+  <template data-gen-scope="" data-gen-repeat="items" data-gen-repeat-name="item"></template>
+  <li data-gen-cloned="">a</li>
+  <li data-gen-cloned="">b</li>
+</ul>
+```
+
+- **タグと属性は残します**（`data-gen-*` も、`id`・`class` などもそのまま）。`:nth-of-type` / `:last-of-type` など、並び順に依存する CSS の結果が変わらないようにするためです。
+- **対象は `data-gen-scope` を持つ `<template>` だけ**です（Gentl が処理対象として扱うのと同じ条件）。`data-gen-scope` の無い `<template>` は、サイト側の JavaScript が実行時に使うものかもしれないので触りません（生成結果の中に含まれるものも同様）。
+- 条件（`data-gen-if`）が偽で描画されなかったもの、繰り返しが 0 件だったもの、`data-gen-include` のマーカー（元から空）、`data-gen-comment` のテンプレートなど、出力に残る `data-gen-scope` 付きのテンプレートはすべて空になります。
+- 入れ子の `<template>` は外側の中身の一部なので、外側を空にすれば一緒に消えます（入れ子の描画結果は残ります）。
+- `scope` を指定して処理した場合も、**スコープに関係なく**すべての `data-gen-scope` 付きテンプレートを空にします。スコープごとに何回かに分けて処理する場合は、最後の 1 回にだけ指定してください。
+- 既定値は `false`（従来どおり中身を残す。出力は変わりません）。
+
+> ⚠️ **本番の最終出力専用です。** 中身を空にした HTML は、もう一度 `process` にかけても（再 bake しても）元のテンプレートが無いので描画できません。前回の生成結果（`data-gen-cloned`）が取り除かれるだけで、何も生成されなくなります。テンプレートの元 HTML は別に保管し、そこから毎回生成してください。また、ブラウザ側で Gentl を動かして再描画するページ（プレビュー等）には使わないでください。
+
 ## 実行例
 
 ### 🏗️ 基本的なテンプレート生成
@@ -1171,9 +1210,9 @@ const fullPage = await process({
 
 ### 💡 重要なポイント
 
-- 📦 **テンプレート保持**: 元の`<template>`タグは常に保持されます
+- 📦 **テンプレート保持**: 元の`<template>`タグは常に保持されます（`emptyTemplateContent: true` のときは、タグと属性だけを残して中身を空にします）
 - 🏷️ **識別属性**: 生成されたコンテンツには`data-gen-cloned`属性が付きます
-- 🔧 **再利用可能**: 同じテンプレートで異なるデータを何度でも生成可能
+- 🔧 **再利用可能**: 同じテンプレートで異なるデータを何度でも生成可能（`emptyTemplateContent: true` で出力したものは除く）
 - 🎯 **スコープ制御**: `scope`パラメータで処理範囲を精密制御可能
 
 ## ライセンス

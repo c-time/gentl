@@ -78,6 +78,30 @@ const skipRepeat = ({
   }
 };
 
+// emptyTemplateContent 用: gentl のテンプレート（template[data-gen-scope]）の中身だけを空にする。
+// タグと属性は残す（:nth-of-type 等の並び順に依存する CSS を変えないため）。
+// 対象は data-gen-scope を持つ template のみ（gentl が処理対象として識別するのと同じ条件）。
+// data-gen-scope の無い <template> はサイト側の JS が実行時に使うものかもしれないので触らない。
+// スコープ指定（scope）に関係なく、出力に残る全ての gentl テンプレートが対象。
+// HTML の template は子が content（DocumentFragment）側にあるので両方を空にする
+// （xmlDocument では template も通常の要素で、子は要素直下にある）。
+// 入れ子の template は外側の content の中にあるので、外側を空にすれば一緒に消える。
+const emptyTemplateContents = (root: QueryRoot, generateConst: GenerateConst): void => {
+  root
+    .querySelectorAll(generateConst.queries.allTemplates)
+    .forEach((template) => {
+      const content = (template as Partial<HTMLTemplateElement>).content;
+      if (content) {
+        while (content.firstChild) {
+          content.removeChild(content.firstChild);
+        }
+      }
+      while (template.firstChild) {
+        template.removeChild(template.firstChild);
+      }
+    });
+};
+
 const isScopeMatched =(scopeAttribute: string | null, targetScope: string | undefined): boolean => {
   // targetScopeが未定義または空文字列の場合、すべてのテンプレートを処理
   if (!targetScope || targetScope.trim() === "") {
@@ -476,6 +500,7 @@ export const getDefaultGenerateOptions = (): GenerateOptions => ({
   attributePrefix: "data-gen",
   templateTagName: "template",
   strictRepeat: false,
+  emptyTemplateContent: false,
 });
 
 export type GenerateParams = {
@@ -524,6 +549,12 @@ export const generate = async ({
       })
     )
   );
+
+  // 全テンプレートの展開（repeat / if / include / 入れ子 / insert-before）が終わってから空にする。
+  // 展開はテンプレートの中身を読むので、これより前に空にしてはいけない。
+  if (generateOptions.emptyTemplateContent) {
+    emptyTemplateContents(root, generateConst);
+  }
 
   return root;
 };

@@ -49,6 +49,8 @@ export const getGenerateConst = (o: GenerateOptions) => {
     attributes,
     attributeNames: new Set(Object.values(attributes)),
     queries: {
+      // スコープ指定に関係なく、gentl が管理する全テンプレート（emptyTemplateContent 用）
+      allTemplates: `${o.templateTagName}[${getScopeAttribute(o)}]`,
       scope: o.scope ? `${o.templateTagName}[${getScopeAttribute(o)}~="${o.scope}"]` : `${o.templateTagName}[${getScopeAttribute(o)}]`,
       text: `[${getTextAttribute(o)}]`,
       html: `[${getHtmlAttribute(o)}]`,
