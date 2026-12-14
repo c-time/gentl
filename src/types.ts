@@ -5,6 +5,9 @@ export type GenerateOptions = {
   // true のとき data-gen-repeat の失敗（data-gen-repeat-name が無い／対象が配列でない）を例外にする。
   // false（既定）では警告してその repeat を描画しない（README 準拠）。
   strictRepeat: boolean;
+  // true のとき、全描画の完了後に gentl のテンプレート（template[data-gen-scope]）の中身を空にする
+  // （タグと属性は残す）。本番の最終出力専用（空にした出力は再 bake できない）。
+  emptyTemplateContent: boolean;
   // removeAttributeOfClonedElement: boolean;
   // removeTemplateTag: boolean;
 };

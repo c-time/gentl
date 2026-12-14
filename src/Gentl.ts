@@ -23,13 +23,29 @@ export type GentlJOutput = {
 
 export type GentlJOptions = {
   logger?: Logger;
+  /**
+   * @deprecated 未実装（指定しても何も起きない no-op）。型の互換のためだけに残している。
+   * template タグは常に出力に残る。中身だけを消したいときは `emptyTemplateContent` を使う。
+   */
   deleteTemplateTag: boolean;
+  /**
+   * @deprecated 未実装（指定しても何も起きない no-op）。型の互換のためだけに残している。
+   * data-gen-* 属性は template に残り、生成要素（data-gen-cloned）からは常に取り除かれる。
+   */
   deleteDataAttributes: boolean;
   rootParserType: QueryRootType;
   domEnvironment?: DOMEnvironmentConstructor;
   // true のとき data-gen-repeat の失敗（data-gen-repeat-name が無い／対象が配列でない）で例外を投げる
   // （1.3.x 以前の挙動）。既定 false では警告（logger の warn）を出してその repeat を描画しない。
   strictRepeat: boolean;
+  /**
+   * true のとき、出力に残る gentl のテンプレート（`<template data-gen-scope>`）の中身を空にする。
+   * タグと属性はそのまま残す（並び順に依存する CSS を変えないため）。入れ子の template も一緒に消える。
+   * data-gen-scope の無い `<template>`（サイト側の JS 用など）には触らない。
+   * 既定 false（従来どおり中身を残す）。
+   * 空にした出力は再描画（再 bake）できないので、本番の最終出力専用。
+   */
+  emptyTemplateContent: boolean;
 };
 
 const defaultOptions: GentlJOptions = {
@@ -39,6 +55,7 @@ const defaultOptions: GentlJOptions = {
   rootParserType: "htmlDocument",
   domEnvironment: undefined,
   strictRepeat: false,
+  emptyTemplateContent: false,
 };
 
 
@@ -190,6 +207,7 @@ export const process = async (
       options: {
         scope: input.scope || "",
         strictRepeat: absOptions.strictRepeat,
+        emptyTemplateContent: absOptions.emptyTemplateContent,
       },
     });
 
